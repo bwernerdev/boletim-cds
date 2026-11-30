@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enviando dados</title>
+<meta name="robots" content="noindex">
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem 1rem; color: #1a1a1a; }
+  @media (prefers-color-scheme: dark) { body { background: #16181c; color: #e8e8e8; } }
+</style>
+</head>
+<body>
+<p id="msg">Enviando seus dados para o endereço novo…</p>
+<script>
+  // Lê só as chaves do boletim-cds (a origem github.io é dividida com outros projetos)
+  // e manda por postMessage ao endereço novo; o targetOrigin impede outro site de receber.
+  var NOVO = "https://controladoria-cds.github.io";
+  var msg = document.getElementById("msg");
+
+  function lerBanco() {
+    return new Promise(function (resolve) {
+      if (!window.indexedDB || !indexedDB.databases) { resolve({}); return; }
+      indexedDB.databases().then(function (lista) {
+        var existe = lista.some(function (b) { return b.name === "boletim-cds"; });
+        if (!existe) { resolve({}); return; }
+        var req = indexedDB.open("boletim-cds");
+        req.onerror = function () { resolve({}); };
+        req.onsuccess = function () {
+          var db = req.result, saida = {};
+          if (!db.objectStoreNames.contains("dados")) { db.close(); resolve({}); return; }
+          var loja = db.transaction("dados", "readonly").objectStore("dados");
+          var cur = loja.openCursor();
+          cur.onsuccess = function () {
+            var c = cur.result;
+            if (c) { saida[c.key] = c.value; c.continue(); }
+            else { db.close(); resolve(saida); }
+          };
+          cur.onerror = function () { db.close(); resolve({}); };
+        };
+      }, function () { resolve({}); });
+    });
+  }
+
+  if (!window.opener) {
+    msg.textContent = "Abra o Boletim CDs no endereço novo e use “Trazer dados do endereço antigo”.";
+  } else {
+    lerBanco().then(function (dados) {
+      var tema = "";
+      try { tema = localStorage.getItem("boletim-cds:tema") || ""; } catch (e) {}
+      window.opener.postMessage({ tipo: "boletim-cds:dados", dados: dados, tema: tema }, NOVO);
+      msg.textContent = "Enviado. Esta janela vai fechar.";
+      setTimeout(function () { window.close(); }, 800);
+    });
+  }
+</script>
+</body>
+</html>
